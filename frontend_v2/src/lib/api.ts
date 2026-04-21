@@ -1,5 +1,5 @@
 // api.ts
-const BASE_URL = (import.meta as any).env?.VITE_API_URL || "http://localhost:8000/v1";
+const BASE_URL = (import.meta as any).env?.VITE_API_URL || "http://localhost:8080/v1";
 console.log("API BASE URL =", BASE_URL);
 
 // Generic request helper

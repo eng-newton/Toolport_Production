@@ -41,8 +41,19 @@ pub async fn create(
 
 pub async fn update(
     _auth: AuthUser, State(state): State<AppState>,
-    Path(id): Path<i32>, Json(body): Json<UpdateLecturerRequest>,
+    Path(id): Path<i32>, Json(mut body): Json<UpdateLecturerRequest>,
 ) -> Result<Json<Lecturer>> {
+    if let Some(ref name) = body.name {
+        if name.trim().is_empty() { return Err(AppError::Validation("Name required".into())); }
+        body.name = Some(name.trim().to_string());
+    }
+    if let Some(ref email) = body.email {
+        if !email.contains('@') { return Err(AppError::Validation("Invalid email".into())); }
+        body.email = Some(email.trim().to_lowercase());
+    }
+    if let Some(ref dept) = body.department {
+        body.department = Some(dept.trim().to_string());
+    }
     if sqlx::query("SELECT id FROM lecturers WHERE id=$1").bind(id)
         .fetch_optional(&state.db).await?.is_none() {
         return Err(AppError::NotFound);

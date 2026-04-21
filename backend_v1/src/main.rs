@@ -5,8 +5,8 @@ use axum::{
     Router,
 };
 
-#[allow(unused)]
-use axum::routing::get_service;
+// Remove the unused import
+// use axum::routing::get_service;
 
 use sqlx::postgres::PgPoolOptions;
 // use tower_http::services::fs::ServeDir;
@@ -24,6 +24,7 @@ mod errors;
 mod jobs;
 mod labs;
 mod lecturers;
+mod requests;
 mod state;
 mod students;
 mod tools;
@@ -48,9 +49,8 @@ async fn main() -> anyhow::Result<()> {
     let config = config::AppConfig::from_env()?;
     tracing::info!("Starting ToolPort backend on port {}", config.port);
 
-
-    // tracing::info!("Trying to connect to postgres");
-tracing::info!("Newton's Legacy Here! Leave it to Him");
+    tracing::info!("Newton's Legacy Here! Leave it to Him");
+    
     // ── Database pool ─────────────────────────────────────────────────────────
     let db = PgPoolOptions::new()
         .max_connections(20)
@@ -60,6 +60,8 @@ tracing::info!("Newton's Legacy Here! Leave it to Him");
     tracing::info!("Connected to PostgreSQL");
 
     // ── Background jobs ───────────────────────────────────────────────────────
+    // The spawn_overdue_checker function internally spawns its own background task
+    // So we just call it without awaiting
     jobs::spawn_overdue_checker(db.clone());
 
     // ── App state ─────────────────────────────────────────────────────────────
@@ -80,10 +82,13 @@ tracing::info!("Newton's Legacy Here! Leave it to Him");
         .route(
             "/auth/change-password",
             post(auth::handlers::change_password),
-        );
+        )
+        .route("/requests/student", post(requests::handlers::create_student_request));
 
     // ── Protected routes (JWT required) ───────────────────────────────────────
     let protected_routes = Router::new()
+        // Auth
+        .route("/auth/me", get(auth::handlers::me))
         // Labs
         .route(
             "/labs",
@@ -133,6 +138,10 @@ tracing::info!("Newton's Legacy Here! Leave it to Him");
             post(students::handlers::recover_tool),
         )
         .route(
+            "/students/:id/reset-password",
+            post(students::handlers::reset_password),
+        )
+        .route(
             "/students/:student_id/lost-tools/:delegation_id/paid",
             post(students::handlers::paid_tool),
         )
@@ -146,29 +155,25 @@ tracing::info!("Newton's Legacy Here! Leave it to Him");
             "/delegations/:id/return",
             post(delegations::handlers::return_tool),
         )
+        .route(
+            "/delegations/:id/approve",
+            post(requests::handlers::approve_request),
+        )
+        .route(
+            "/delegations/:id/reject",
+            post(requests::handlers::reject_request),
+        )
+        .route(
+            "/delegations/:id/remind",
+            post(requests::handlers::remind_tool),
+        )
         // Analytics
         .route("/analytics/overview", get(analytics::handlers::overview))
         .route("/analytics/usage", get(analytics::handlers::usage));
 
     // ── Assemble full router ──────────────────────────────────────────────────
     let api = Router::new().merge(public_routes).merge(protected_routes);
-    // Serve frontend static files
-    // let frontend_service =
-    //     get_service(ServeDir::new("frontend/dist")).handle_error(|error| async move {
-    //         (
-    //             axum::http::StatusCode::INTERNAL_SERVER_ERROR,
-    //             format!("Error serving frontend: {}", error),
-    //         )
-    //     });
-
-    // // Full app router with API + frontend
-    // let app = Router::new()
-    //     .nest("/v1", api) // API routes
-    //     // .fallback(frontend_service) // Frontend routes (any unmatched route)
-    //     .layer(cors)
-    //     .layer(TraceLayer::new_for_http())
-    //     .with_state(state);
-
+    
     let app = Router::new()
         .nest("/v1", api)
         .layer(cors)

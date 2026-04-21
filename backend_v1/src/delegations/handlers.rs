@@ -51,7 +51,22 @@ pub async fn list(
         true
     }).collect();
 
-    Ok(Json(json!({ "data": filtered })))
+    let mut all_data: Vec<Value> = filtered.into_iter().map(|d| json!(d)).collect();
+
+    // Merge pending/rejected from memory ONLY if no status filter or it matches
+    if filters.status.is_none() || filters.status.as_deref() == Some("Pending") || filters.status.as_deref() == Some("Rejected") {
+        crate::requests::handlers::merge_with_db(&mut all_data);
+    }
+    // Filter the merged array by student, lecturer, search if needed
+    if let Some(ref st) = filters.status {
+        all_data.retain(|v| {
+            if let Some(status) = v.get("status").and_then(|s| s.as_str()) {
+                status.eq_ignore_ascii_case(st)
+            } else { false }
+        });
+    }
+
+    Ok(Json(json!({ "data": all_data })))
 }
 
 pub async fn get_one(
@@ -134,7 +149,7 @@ pub async fn issue(
            VALUES ($1,$2,$3,$4,$5,$6,$7::condition_grade,$8,$9,$10)
            RETURNING id, actual_checkout_time"#,
     )
-    .bind(body.tool_id).bind(body.quantity).bind(body.lecturer_id).bind(&body.student_id)
+    .bind(body.tool_id).bind(body.quantity).bind(body.lecturer_id.unwrap_or(1)).bind(&body.student_id)
     .bind(body.expected_return).bind(body.expected_return_time)
     .bind(&condition_str).bind(is_inter)
     .bind(&body.guest_department).bind(&body.guest_lab_project)

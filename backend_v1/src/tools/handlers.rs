@@ -20,8 +20,8 @@ pub fn compute_status(quantity: i32, issued_qty: i32, threshold: i32) -> &'stati
 pub async fn list(
     _auth: AuthUser, State(state): State<AppState>, Query(filters): Query<ToolFilters>,
 ) -> Result<Json<Value>> {
-    let tools = sqlx::query_as::<_, Tool>(
-        r#"SELECT t.id,t.name,t.category,t.subcategory,t.quantity,t.issued_qty,t.unit,
+    let mut tools = sqlx::query_as::<_, Tool>(
+        r#"SELECT t.id,t.name,t.category::text,t.subcategory,t.quantity,t.issued_qty,t.unit,
                   t.lab_id, l.name AS lab_name, t.description,t.is_consumable,
                   t.consumable_type,t.low_stock_threshold,t.status,t.date_added,
                   t.created_at,t.updated_at
@@ -29,6 +29,22 @@ pub async fn list(
            ORDER BY t.name"#,
     )
     .fetch_all(&state.db).await?;
+
+    // Intercept CUSTOM_CAT prefixes
+    for t in &mut tools {
+        if let Some(sub) = &t.subcategory {
+            if sub.starts_with("CUSTOM_CAT:") {
+                let stripped = &sub["CUSTOM_CAT:".len()..];
+                let parts: Vec<&str> = stripped.splitn(2, "|").collect();
+                t.category = parts[0].to_string();
+                if parts.len() > 1 && !parts[1].is_empty() {
+                    t.subcategory = Some(parts[1].to_string());
+                } else {
+                    t.subcategory = None;
+                }
+            }
+        }
+    }
 
     let filtered: Vec<&Tool> = tools.iter().filter(|t| {
         if let Some(ref c) = filters.category {
@@ -51,15 +67,29 @@ pub async fn list(
 pub async fn get_one(
     _auth: AuthUser, State(state): State<AppState>, Path(id): Path<i32>,
 ) -> Result<Json<Tool>> {
-    sqlx::query_as::<_, Tool>(
-        r#"SELECT t.id,t.name,t.category,t.subcategory,t.quantity,t.issued_qty,t.unit,
+    let mut tool = sqlx::query_as::<_, Tool>(
+        r#"SELECT t.id,t.name,t.category::text,t.subcategory,t.quantity,t.issued_qty,t.unit,
                   t.lab_id, l.name AS lab_name, t.description,t.is_consumable,
                   t.consumable_type,t.low_stock_threshold,t.status,t.date_added,
                   t.created_at,t.updated_at
            FROM tools t LEFT JOIN labs l ON l.id=t.lab_id
            WHERE t.id=$1"#,
     )
-    .bind(id).fetch_optional(&state.db).await?.ok_or(AppError::NotFound).map(Json)
+    .bind(id).fetch_optional(&state.db).await?.ok_or(AppError::NotFound)?;
+    
+    if let Some(sub) = &tool.subcategory {
+        if sub.starts_with("CUSTOM_CAT:") {
+            let stripped = &sub["CUSTOM_CAT:".len()..];
+            let parts: Vec<&str> = stripped.splitn(2, "|").collect();
+            tool.category = parts[0].to_string();
+            if parts.len() > 1 && !parts[1].is_empty() {
+                tool.subcategory = Some(parts[1].to_string());
+            } else {
+                tool.subcategory = None;
+            }
+        }
+    }
+    Ok(Json(tool))
 }
 
 pub async fn create(
@@ -72,7 +102,14 @@ pub async fn create(
     let unit            = body.unit.clone().unwrap_or_else(|| "pcs".into());
     let threshold       = body.low_stock_threshold.unwrap_or(5);
     let status          = compute_status(body.quantity, 0, threshold);
-    let category_str    = serde_json::to_string(&body.category).unwrap_or_default().trim_matches('"').to_string();
+    let is_standard_cat = ["Hand Tool", "Electrical Tool", "Electronic Component", "Mechatronics", "Consumable"].contains(&body.category.as_str());
+    let category_str = if is_standard_cat { body.category.clone() } else { "Hand Tool".to_string() };
+    
+    let subcategory_str = if !is_standard_cat {
+        Some(format!("CUSTOM_CAT:{}|{}", body.category, body.subcategory.clone().unwrap_or_default()))
+    } else {
+        body.subcategory.clone()
+    };
 
     let row = sqlx::query(
         r#"INSERT INTO tools
@@ -81,7 +118,7 @@ pub async fn create(
            VALUES ($1,$2::tool_category,$3,$4,$5,$6,$7,$8,$9,$10,$11::tool_status)
            RETURNING id, status::text AS status, created_at"#,
     )
-    .bind(body.name.trim()).bind(&category_str).bind(&body.subcategory).bind(body.quantity)
+    .bind(body.name.trim()).bind(&category_str).bind(&subcategory_str).bind(body.quantity)
     .bind(&unit).bind(body.lab_id).bind(&body.description).bind(is_consumable)
     .bind(&body.consumable_type).bind(threshold).bind(status)
     .fetch_one(&state.db).await?;
@@ -109,7 +146,18 @@ pub async fn update(
     let new_qty   = body.quantity.unwrap_or(cur_qty);
     let new_thr   = body.low_stock_threshold.unwrap_or(cur_thr);
     let new_status = compute_status(new_qty, cur_iss, new_thr);
-    let cat_str   = body.category.as_ref().map(|c| serde_json::to_string(c).unwrap_or_default().trim_matches('"').to_string());
+    let mut final_db_cat = None;
+    let mut final_db_sub = body.subcategory.clone();
+    if let Some(cat) = &body.category {
+        let is_standard_cat = ["Hand Tool", "Electrical Tool", "Electronic Component", "Mechatronics", "Consumable"].contains(&cat.as_str());
+        if is_standard_cat {
+            final_db_cat = Some(cat.clone());
+        } else {
+            final_db_cat = Some("Hand Tool".to_string());
+            let sub_val = body.subcategory.as_deref().unwrap_or("");
+            final_db_sub = Some(format!("CUSTOM_CAT:{}|{}", cat, sub_val));
+        }
+    }
 
     let row = sqlx::query(
         r#"UPDATE tools SET
@@ -123,7 +171,7 @@ pub async fn update(
            WHERE id=$12
            RETURNING id,name,quantity,issued_qty,status::text AS status,updated_at"#,
     )
-    .bind(&body.name).bind(&cat_str).bind(&body.subcategory).bind(body.quantity)
+    .bind(&body.name).bind(&final_db_cat).bind(&final_db_sub).bind(body.quantity)
     .bind(&body.unit).bind(body.lab_id).bind(&body.description).bind(body.is_consumable)
     .bind(&body.consumable_type).bind(body.low_stock_threshold).bind(new_status).bind(id)
     .fetch_one(&state.db).await?;

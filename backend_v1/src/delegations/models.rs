@@ -60,10 +60,11 @@ pub struct Delegation {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CreateDelegationRequest {
     pub tool_id:                i32,
     pub quantity:               i32,
-    pub lecturer_id:            i32,
+    pub lecturer_id:            Option<i32>,
     pub student_id:             String,
     pub expected_return:        NaiveDate,
     pub expected_return_time:   Option<NaiveTime>,
@@ -74,12 +75,14 @@ pub struct CreateDelegationRequest {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ReturnRequest {
     pub condition_after: ConditionGrade,
     pub mark_as_lost:    bool,
 }
 
 #[derive(Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct DelegationFilters {
     pub status:      Option<String>,
     pub student_id:  Option<String>,

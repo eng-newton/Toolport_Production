@@ -9,6 +9,7 @@ pub struct LoginRequest {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ChangePasswordRequest {
     pub current_password: String,
     pub new_password:     String,
@@ -38,6 +39,8 @@ pub struct AdminInfo {
     pub username: String,
     pub name:     String,
     pub role:     String,
+    #[serde(rename = "needsPasswordChange", skip_serializing_if = "Option::is_none")]
+    pub needs_password_change: Option<bool>,
 }
 
 /// Full admin row (includes password_hash, never serialised)

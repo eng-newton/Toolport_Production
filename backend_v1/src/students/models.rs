@@ -58,6 +58,7 @@ pub struct StudentProfile {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CreateStudentRequest {
     pub student_id: String,
     pub name:       String,
@@ -65,24 +66,29 @@ pub struct CreateStudentRequest {
     pub department: String,
     pub email:      String,
     pub units:      Option<Vec<String>>,
+    pub account_status: Option<AccountStatus>,
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct UpdateStudentRequest {
     pub name:       Option<String>,
     pub class_name: Option<String>,
     pub department: Option<String>,
     pub email:      Option<String>,
     pub units:      Option<Vec<String>>,
+    pub account_status: Option<AccountStatus>,
 }
 
 #[derive(Debug, Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
 pub struct StudentFilters {
     pub status: Option<String>,
     pub search: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PaidRequest {
     pub receipt_uploaded: Option<bool>,
 }

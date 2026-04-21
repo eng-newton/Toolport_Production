@@ -12,6 +12,15 @@ use crate::{
     state::AppState,
 };
 
+pub async fn me(AuthUser(claims): AuthUser) -> Result<Json<AdminInfo>> {
+    Ok(Json(AdminInfo {
+        username: claims.sub,
+        name: claims.name,
+        role: claims.role,
+        needs_password_change: None,
+    }))
+}
+
 pub async fn login(State(state): State<AppState>, Json(body): Json<LoginRequest>) -> Result<Json<LoginResponse>> {
     let row = sqlx::query(
         "SELECT id,username,name,role,password_hash FROM admins WHERE username=$1",
@@ -39,7 +48,10 @@ pub async fn login(State(state): State<AppState>, Json(body): Json<LoginRequest>
         &EncodingKey::from_secret(state.config.jwt_secret.as_bytes()))
         .map_err(|e| AppError::Internal(e.into()))?;
 
-    Ok(Json(LoginResponse { token, user: AdminInfo { username, name, role } }))
+    let default_hash = "$argon2id$v=19$m=19456,t=2,p=1$YG87MdiZz2zH9YoOWE/nvg$UO8UqdE1d+BbiwkuTiAKexbUdh8tRhsAxMecPzfnlV0";
+    let needs_password_change = if password_hash == default_hash { Some(true) } else { Some(false) };
+
+    Ok(Json(LoginResponse { token, user: AdminInfo { username, name, role, needs_password_change } }))
 }
 
 pub async fn change_password(

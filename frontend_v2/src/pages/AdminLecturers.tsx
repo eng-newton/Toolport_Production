@@ -66,6 +66,8 @@ const AdminLecturers = () => {
 
   const handleSave = () => {
     if (!form.name.trim()) { toast.error("Name is required"); return; }
+    if (!form.department.trim()) { toast.error("Department is required"); return; }
+    if (!form.email.trim() || !form.email.includes("@")) { toast.error("Valid email is required"); return; }
     if (editLecturer) {
       updateMutation.mutate({ id: editLecturer.id, data: form });
     } else {

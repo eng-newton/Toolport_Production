@@ -90,9 +90,11 @@ pub async fn create(
     if body.name.trim().is_empty()       { return Err(AppError::Validation("name required".into())); }
     if !body.email.contains('@')         { return Err(AppError::Validation("Invalid email".into())); }
 
+    let mut tx = state.db.begin().await?;
+
     let s = sqlx::query_as::<_, Student>(
-        r#"INSERT INTO students (student_id,name,class_name,department,email,units)
-           VALUES ($1,$2,$3,$4,$5,$6)
+        r#"INSERT INTO students (student_id,name,class_name,department,email,units,account_status)
+           VALUES ($1,$2,$3,$4,$5,$6,COALESCE($7,'Active'::account_status))
            RETURNING student_id,name,class_name,department,email,
                      account_status,lost_tool_count,units,created_at"#,
     )
@@ -100,8 +102,35 @@ pub async fn create(
     .bind(&body.class_name).bind(body.department.trim())
     .bind(body.email.trim().to_lowercase())
     .bind(body.units.as_deref())
-    .fetch_one(&state.db).await?;
+    .bind(&body.account_status)
+    .fetch_one(&mut *tx).await?;
+
+    let default_hash = "$argon2id$v=19$m=19456,t=2,p=1$YG87MdiZz2zH9YoOWE/nvg$UO8UqdE1d+BbiwkuTiAKexbUdh8tRhsAxMecPzfnlV0";
+    sqlx::query("INSERT INTO admins (username, name, role, password_hash) VALUES ($1, $2, 'student', $3) ON CONFLICT (username) DO NOTHING")
+        .bind(&s.student_id)
+        .bind(&s.name)
+        .bind(default_hash)
+        .execute(&mut *tx).await?;
+
+    tx.commit().await?;
+
     Ok((StatusCode::CREATED, Json(s)))
+}
+
+pub async fn reset_password(
+    _auth: AuthUser, State(state): State<AppState>, Path(student_id): Path<String>,
+) -> Result<Json<Value>> {
+    let default_hash = "$argon2id$v=19$m=19456,t=2,p=1$YG87MdiZz2zH9YoOWE/nvg$UO8UqdE1d+BbiwkuTiAKexbUdh8tRhsAxMecPzfnlV0";
+    let res = sqlx::query("UPDATE admins SET password_hash = $1 WHERE username = $2 AND role = 'student'")
+        .bind(default_hash)
+        .bind(student_id.trim().to_uppercase())
+        .execute(&state.db).await?;
+        
+    if res.rows_affected() == 0 {
+        return Err(AppError::NotFound);
+    }
+    
+    Ok(Json(json!({ "message": "Password reset to default successfully" })))
 }
 
 pub async fn update(
@@ -115,13 +144,13 @@ pub async fn update(
         r#"UPDATE students SET
                name=COALESCE($1,name), class_name=COALESCE($2,class_name),
                department=COALESCE($3,department), email=COALESCE($4,email),
-               units=COALESCE($5,units)
-           WHERE student_id=$6
+               units=COALESCE($5,units), account_status=COALESCE($6,account_status)
+           WHERE student_id=$7
            RETURNING student_id,name,class_name,department,email,
                      account_status,lost_tool_count,units,created_at"#,
     )
     .bind(&body.name).bind(&body.class_name).bind(&body.department)
-    .bind(&body.email).bind(body.units.as_deref()).bind(&student_id)
+    .bind(&body.email).bind(body.units.as_deref()).bind(&body.account_status).bind(&student_id)
     .fetch_one(&state.db).await?;
     Ok(Json(s))
 }

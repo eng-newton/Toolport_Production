@@ -1,21 +1,7 @@
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Serialize, Deserialize, sqlx::Type, Clone, PartialEq)]
-#[sqlx(type_name = "tool_category", rename_all = "PascalCase")]
-pub enum ToolCategory {
-    #[serde(rename = "Hand Tool")]
-    #[sqlx(rename = "Hand Tool")]
-    HandTool,
-    #[serde(rename = "Electrical Tool")]
-    #[sqlx(rename = "Electrical Tool")]
-    ElectricalTool,
-    #[serde(rename = "Electronic Component")]
-    #[sqlx(rename = "Electronic Component")]
-    ElectronicComponent,
-    Mechatronics,
-    Consumable,
-}
+// ToolCategory removed, using pure String instead to bypass Postgres static ENUM limitation
 
 #[derive(Debug, Serialize, Deserialize, sqlx::Type, Clone, PartialEq)]
 #[sqlx(type_name = "tool_status", rename_all = "PascalCase")]
@@ -37,7 +23,7 @@ pub enum ToolStatus {
 pub struct Tool {
     pub id:                   i32,
     pub name:                 String,
-    pub category:             ToolCategory,
+    pub category:             String,
     pub subcategory:          Option<String>,
     pub quantity:             i32,
     pub issued_qty:           i32,
@@ -55,9 +41,10 @@ pub struct Tool {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CreateToolRequest {
     pub name:                 String,
-    pub category:             ToolCategory,
+    pub category:             String,
     pub subcategory:          Option<String>,
     pub quantity:             i32,
     pub unit:                 Option<String>,
@@ -69,9 +56,10 @@ pub struct CreateToolRequest {
 }
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct UpdateToolRequest {
     pub name:                 Option<String>,
-    pub category:             Option<ToolCategory>,
+    pub category:             Option<String>,
     pub subcategory:          Option<String>,
     pub quantity:             Option<i32>,
     pub unit:                 Option<String>,
@@ -84,6 +72,7 @@ pub struct UpdateToolRequest {
 
 #[derive(Debug, Deserialize, Default)]
 #[allow(dead_code)]
+#[serde(rename_all = "camelCase")]
 pub struct ToolFilters {
     pub category:    Option<String>,
     pub subcategory: Option<String>,
