@@ -122,7 +122,7 @@ pub async fn issue(
     let t_cons:  bool = tool.try_get("is_consumable")?;
     let t_thr:   i32  = tool.try_get("low_stock_threshold")?;
 
-    if (t_qty - t_iss) < body.quantity { return Err(AppError::InsufficientStock); }
+  if (t_qty - t_iss) < body.quantity {return Err(AppError::InsufficientStock);}
 
     // 3. Update quantities
     let new_issued = if t_cons {
